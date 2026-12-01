@@ -367,7 +367,10 @@ def parse_openvas_xml(file_path):
                 "notes": (
                     "Synthetic sample OpenVAS report. "
                     "Findings are test data, not verified vulnerabilities."
-                    if "synthetic" in str(file_path).lower()
+                    if any(
+                        part in {"sample", "samples", "synthetic", "test", "tests"}
+                        for part in str(file_path).replace("\\", "/").lower().split("/")
+                    )
                     else "OpenVAS vulnerability assessment report."
                 )
             }

@@ -1,0 +1,257 @@
+
+import unittest
+import xml.etree.ElementTree as ET
+
+from src.parsers.openvas_xml_parser import (
+    INPUT_FILE,
+    classify_severity,
+    parse_result,
+    parse_openvas_xml,
+    validate_finding
+)
+
+class TestOpenVASParser(unittest.TestCase):
+
+    # --------------------------------------------------------
+    # Helper: create a sample OpenVAS result
+    # --------------------------------------------------------
+
+    def create_result(
+        self,
+        host="192.168.1.10",
+        oid="1.3.6.1.4.1.25623.1.0.100001",
+        name="Test vulnerability",
+        cve="CVE-2024-0001",
+        cvss="7.5",
+        threat="High"
+    ):
+
+        cve_element = (
+            f"<cve>{cve}</cve>"
+            if cve is not None else ""
+        )
+
+        oid_attribute = (
+            f'oid="{oid}"'
+            if oid is not None else ""
+        )
+
+        name_element = (
+            f"<name>{name}</name>"
+            if name is not None else ""
+        )
+
+        cvss_element = (
+            f"<cvss_base>{cvss}</cvss_base>"
+            if cvss is not None else ""
+        )
+
+        threat_element = (
+            f"<threat>{threat}</threat>"
+            if threat is not None else ""
+        )
+
+        xml = f"""
+        <result id="test-result">
+            <host>{host}</host>
+            <port>443/tcp</port>
+            <nvt {oid_attribute}>
+                {name_element}
+                {cvss_element}
+                {cve_element}
+            </nvt>
+            {threat_element}
+            <description>Test description</description>
+        </result>
+        """
+
+        return ET.fromstring(xml)
+
+    # --------------------------------------------------------
+    # 1. Test valid OpenVAS result
+    # --------------------------------------------------------
+
+    def test_valid_result(self):
+
+        result = self.create_result()
+
+        finding = parse_result(result)
+
+        self.assertEqual(
+            finding["asset_ip"],
+            "192.168.1.10"
+        )
+
+        self.assertEqual(
+            finding["vulnerability_code"],
+            "CVE-2024-0001"
+        )
+
+        self.assertEqual(
+            finding["severity"],
+            "High"
+        )
+
+        self.assertEqual(
+            finding["cvss_score"],
+            7.5
+        )
+
+        self.assertEqual(
+            finding["finding_status"],
+            "detected"
+        )
+
+        self.assertTrue(validate_finding(finding))
+
+    # --------------------------------------------------------
+    # 2. Test CVE extraction
+    # --------------------------------------------------------
+
+    def test_cve_extraction(self):
+
+        result = self.create_result(
+            cve="CVE-2024-1234"
+        )
+
+        finding = parse_result(result)
+
+        self.assertEqual(
+            finding["vulnerability_code"],
+            "CVE-2024-1234"
+        )
+
+    # --------------------------------------------------------
+    # 3. Test severity classification
+    # --------------------------------------------------------
+
+    def test_severity_classification(self):
+
+        self.assertEqual(
+            classify_severity("Critical", 9.5),
+            "Critical"
+        )
+
+        self.assertEqual(
+            classify_severity("High", 7.5),
+            "High"
+        )
+
+        self.assertEqual(
+            classify_severity("Medium", 5.0),
+            "Medium"
+        )
+
+        self.assertEqual(
+            classify_severity("Low", 2.0),
+            "Low"
+        )
+
+        self.assertEqual(
+            classify_severity(None, 9.5),
+            "Critical"
+        )
+
+    # --------------------------------------------------------
+    # 4. Test invalid IP rejection
+    # --------------------------------------------------------
+
+    def test_invalid_ip(self):
+
+        result = self.create_result(
+            host="invalid-ip"
+        )
+
+        with self.assertRaises(ValueError):
+
+            parse_result(result)
+
+    # --------------------------------------------------------
+    # 5. Test missing NVT information
+    # --------------------------------------------------------
+
+    def test_missing_nvt(self):
+
+        xml = """
+        <result>
+            <host>192.168.1.10</host>
+            <threat>High</threat>
+        </result>
+        """
+
+        result = ET.fromstring(xml)
+
+        with self.assertRaises(ValueError):
+
+            parse_result(result)
+
+    # --------------------------------------------------------
+    # 6. Test invalid CVSS score
+    # --------------------------------------------------------
+
+    def test_invalid_cvss_score(self):
+
+        result = self.create_result(
+            cvss="invalid"
+        )
+
+        with self.assertRaises(ValueError):
+
+            parse_result(result)
+
+    # --------------------------------------------------------
+    # 7. Test missing vulnerability identifier
+    # --------------------------------------------------------
+
+    def test_missing_vulnerability_identifier(self):
+
+        result = self.create_result(
+            oid=None,
+            cve=None
+        )
+
+        result.attrib.pop("id", None)
+
+        with self.assertRaises(ValueError):
+
+            parse_result(result)
+
+    # --------------------------------------------------------
+    # 8. Test complete OpenVAS XML fixture
+    # --------------------------------------------------------
+
+    def test_parse_sample_openvas_xml(self):
+
+        evidence_records = parse_openvas_xml(
+            INPUT_FILE
+        )
+
+        self.assertEqual(
+            len(evidence_records),
+            1
+        )
+
+        evidence = evidence_records[0]
+
+        self.assertEqual(
+            evidence["asset_ip"],
+            "192.248.93.5"
+        )
+
+        self.assertEqual(
+            len(evidence["findings"]),
+            2
+        )
+
+        self.assertEqual(
+            evidence["findings"][0]["vulnerability_code"],
+            "CVE-2024-0001"
+        )
+
+        self.assertEqual(
+            evidence["findings"][1]["vulnerability_code"],
+            "CVE-2024-0002"
+        )
+
+if __name__ == "__main__":
+    unittest.main()
