@@ -1,4 +1,6 @@
-
+import shutil
+import tempfile
+from pathlib import Path
 import unittest
 import xml.etree.ElementTree as ET
 
@@ -252,6 +254,37 @@ class TestOpenVASParser(unittest.TestCase):
             evidence["findings"][1]["vulnerability_code"],
             "CVE-2024-0002"
         )
+
+        def test_synthetic_sample_report_detection(self):
+
+            evidence_records = parse_openvas_xml(INPUT_FILE)
+
+            self.assertIn(
+                "Synthetic sample",
+                evidence_records[0]["notes"]
+            )
+
+            self.assertIn(
+                "not verified vulnerabilities",
+                evidence_records[0]["notes"]
+            )
+
+        def test_real_report_not_marked_as_synthetic(self):
+
+            with tempfile.TemporaryDirectory(
+                prefix="openvas_real_"
+            ) as temp_dir:
+
+                real_report = Path(temp_dir) / "report.xml"
+
+                shutil.copyfile(INPUT_FILE, real_report)
+
+                evidence_records = parse_openvas_xml(real_report)
+
+                self.assertEqual(
+                    evidence_records[0]["notes"],
+                    "OpenVAS vulnerability assessment report."
+                )
 
 if __name__ == "__main__":
     unittest.main()
