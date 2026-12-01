@@ -522,7 +522,45 @@ def store_evidence_in_database(
             source_id = cursor.lastrowid
 
         # ----------------------------------------------------
-        # 3. Insert observation
+        # 3. Check for duplicate evidence
+        # ----------------------------------------------------
+
+        existing_observation = conn.execute(
+            """
+            SELECT observation_id
+            FROM observations
+            WHERE asset_id = ?
+              AND source_id = ?
+              AND raw_file_sha256 = ?
+            """,
+            (
+                asset_id,
+                source_id,
+                raw_file_hash
+            )
+        ).fetchone()
+
+        if existing_observation:
+
+            existing_id = existing_observation[0]
+
+            # Roll back any pending asset updates.
+            conn.rollback()
+
+            print("\nDuplicate evidence detected.")
+            print(f"Asset IP: {ip_address}")
+            print(f"Existing Observation ID: {existing_id}")
+            print("Import skipped. No duplicate records created.")
+
+            return {
+                "status": "duplicate",
+                "observation_id": existing_id,
+                "asset_id": asset_id,
+                "source_id": source_id
+            }
+
+        # ----------------------------------------------------
+        # 4. Insert new observation
         # ----------------------------------------------------
 
         cursor = conn.execute(
