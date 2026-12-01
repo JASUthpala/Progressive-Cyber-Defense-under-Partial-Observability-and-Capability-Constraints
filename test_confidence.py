@@ -77,6 +77,30 @@ class TestConfidence(unittest.TestCase):
             result["confidence_score"], 1.0
         )
 
+    def test_synthetic_openvas_evidence(self):
+
+        evidence = self.valid_evidence.copy()
+
+        evidence["source_name"] = "OpenVAS"
+
+        evidence["notes"] = (
+            "Synthetic sample OpenVAS report. "
+            "Findings are test data, not verified vulnerabilities."
+        )
+
+        evidence["validation_status"] = "unverified"
+
+        result = assess_confidence(evidence)
+
+        self.assertEqual(
+            result["confidence_score"], 0.5
+        )
+
+        self.assertIn(
+            "Synthetic sample evidence",
+            result["reasons"]
+        )
+
     def test_invalid_timestamp(self):
 
         evidence = self.valid_evidence.copy()
