@@ -1,3 +1,6 @@
+import sqlite3
+from copy import deepcopy
+from unittest.mock import patch
 import shutil
 import tempfile
 from pathlib import Path
@@ -6,10 +9,12 @@ import xml.etree.ElementTree as ET
 
 from src.parsers.openvas_xml_parser import (
     INPUT_FILE,
+    DB_FILE,
     classify_severity,
     parse_result,
     parse_openvas_xml,
-    validate_finding
+    validate_finding,
+    store_evidence_in_database
 )
 
 class TestOpenVASParser(unittest.TestCase):
