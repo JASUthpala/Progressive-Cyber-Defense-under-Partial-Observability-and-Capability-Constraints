@@ -141,9 +141,21 @@ class TestOpenVASConfidenceIntegration(unittest.TestCase):
 
         self.db_patch.start()
 
-        self.multi_host_file = Path(
+        # Keep the original fixture untouched.
+        source_file = Path(
             "data/sample/openvas/multi_host_openvas.xml"
         )
+
+        # Create a temporary sample directory.
+        sample_dir = Path(self.temp_dir.name) / "sample"
+        sample_dir.mkdir()
+
+        self.multi_host_file = sample_dir / "multi_host_openvas.xml"
+
+        shutil.copyfile(
+            source_file,
+            self.multi_host_file
+)
 
         # Parse the actual multi-host XML fixture.
         self.evidence_records = parse_openvas_xml(
