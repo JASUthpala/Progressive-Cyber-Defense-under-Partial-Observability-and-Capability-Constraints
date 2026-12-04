@@ -385,5 +385,78 @@ class TestOpenVASParser(unittest.TestCase):
                     "OpenVAS vulnerability assessment report."
                 )
 
+    def test_duplicate_openvas_import(self):
+
+        evidence_records = parse_openvas_xml(INPUT_FILE)
+
+        evidence = evidence_records[0]
+
+        # First import.
+        store_evidence_in_database(evidence, INPUT_FILE)
+
+        first_counts = self.get_database_counts()
+
+        # Import exactly the same report again.
+        result = store_evidence_in_database(evidence, INPUT_FILE)
+
+        second_counts = self.get_database_counts()
+
+        self.assertEqual(result["status"], "duplicate")
+
+        self.assertEqual(first_counts, (1, 2))
+        self.assertEqual(second_counts, (1, 2))    
+
+    def test_modified_report_creates_new_observation(self):
+
+        evidence_records = parse_openvas_xml(INPUT_FILE)
+
+        evidence = evidence_records[0]
+
+        # Import the original report.
+        store_evidence_in_database(evidence, INPUT_FILE)
+
+        # Create a modified copy of the same report.
+        modified_report = Path(self.temp_dir.name) / "modified_report.xml"
+
+        shutil.copyfile(INPUT_FILE, modified_report)
+
+        with open(modified_report, "a") as file:
+            file.write("\n")
+
+        # Parse the modified report.
+        modified_evidence = parse_openvas_xml(modified_report)[0]
+
+        # Import the modified report.
+        store_evidence_in_database(
+            modified_evidence,
+            modified_report
+        )
+
+        observations, vulnerabilities = self.get_database_counts()
+
+        self.assertEqual(observations, 2)
+        self.assertEqual(vulnerabilities, 4)
+
+    def test_same_report_different_hosts(self):
+
+        evidence_records = parse_openvas_xml(INPUT_FILE)
+
+        first_evidence = evidence_records[0]
+
+        # Create a second host using the same report.
+        second_evidence = deepcopy(first_evidence)
+
+        second_evidence["asset_ip"] = "192.168.1.20"
+
+        # Import evidence for both hosts.
+        store_evidence_in_database(first_evidence, INPUT_FILE)
+
+        store_evidence_in_database(second_evidence, INPUT_FILE)
+
+        observations, vulnerabilities = self.get_database_counts()
+
+        self.assertEqual(observations, 2)
+        self.assertEqual(vulnerabilities, 4)
+
 if __name__ == "__main__":
     unittest.main()
