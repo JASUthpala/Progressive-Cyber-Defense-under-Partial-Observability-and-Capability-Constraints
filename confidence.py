@@ -143,9 +143,9 @@ def assess_confidence(observation):
     }
 
 
-def get_confidence_report():
+def get_confidence_report(db_path=DB_PATH):
 
-    connection = sqlite3.connect(DB_PATH)
+    connection = sqlite3.connect(db_path)
 
     connection.row_factory = sqlite3.Row
 
