@@ -23,6 +23,100 @@ class TestOpenVASParser(unittest.TestCase):
     # Helper: create a sample OpenVAS result
     # --------------------------------------------------------
 
+    def setUp(self):
+        # Create a temporary directory for the test database.
+        self.temp_dir = tempfile.TemporaryDirectory()
+
+        self.test_db = Path(self.temp_dir.name) / "test_evidence.db"
+
+        # Copy the existing database structure into the temporary database.
+        shutil.copy2(DB_FILE, self.test_db)
+
+        # Remove existing OpenVAS observations from the temporary copy.
+        conn = sqlite3.connect(self.test_db)
+
+        source = conn.execute(
+            """
+            SELECT source_id
+            FROM evidence_sources
+            WHERE source_name = 'OpenVAS'
+            """
+        ).fetchone()
+
+        if source:
+            source_id = source[0]
+
+            conn.execute(
+                """
+                DELETE FROM vulnerabilities
+                WHERE observation_id IN (
+                    SELECT observation_id
+                    FROM observations
+                    WHERE source_id = ?
+                )
+                """,
+                (source_id,)
+            )
+
+            conn.execute(
+                """
+                DELETE FROM observations
+                WHERE source_id = ?
+                """,
+                (source_id,)
+            )
+
+        conn.commit()
+        conn.close()
+
+        # Redirect the importer to the temporary database.
+        self.db_patcher = patch(
+            "src.parsers.openvas_xml_parser.DB_FILE",
+            self.test_db
+        )
+
+        self.db_patcher.start()
+
+    def tearDown(self):
+        self.db_patcher.stop()
+        self.temp_dir.cleanup()
+
+    def get_database_counts(self):
+        conn = sqlite3.connect(self.test_db)
+
+        observations = conn.execute(
+            """
+            SELECT COUNT(*)
+            FROM observations
+            WHERE source_id = (
+                SELECT source_id
+                FROM evidence_sources
+                WHERE source_name = 'OpenVAS'
+            )
+            """
+        ).fetchone()[0]
+
+        vulnerabilities = conn.execute(
+            """
+            SELECT COUNT(*)
+            FROM vulnerabilities
+            WHERE observation_id IN (
+                SELECT observation_id
+                FROM observations
+                WHERE source_id = (
+                    SELECT source_id
+                    FROM evidence_sources
+                    WHERE source_name = 'OpenVAS'
+                )
+            )
+            """
+        ).fetchone()[0]
+
+        conn.close()
+
+        return observations, vulnerabilities
+
+
     def create_result(
         self,
         host="192.168.1.10",
