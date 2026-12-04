@@ -1,0 +1,89 @@
+
+<get_reports_response>
+    <report id="synthetic-multi-host-report-001">
+
+        <scan_start>2026-12-04T08:00:00Z</scan_start>
+
+        <results>
+
+            <!-- HOST 1 -->
+            <result id="multi-result-001">
+                <host>192.248.93.5</host>
+                <port>443/tcp</port>
+
+                <nvt oid="1.3.6.1.4.1.25623.1.0.200001">
+                    <name>SSL/TLS Certificate Expired</name>
+                    <cvss_base>7.5</cvss_base>
+                    <cve>CVE-2025-10001</cve>
+                </nvt>
+
+                <threat>High</threat>
+                <severity>7.5</severity>
+
+                <description>
+                    Synthetic finding: expired SSL/TLS certificate.
+                    Test data only.
+                </description>
+            </result>
+
+            <result id="multi-result-002">
+                <host>192.248.93.5</host>
+                <port>80/tcp</port>
+
+                <nvt oid="1.3.6.1.4.1.25623.1.0.200002">
+                    <name>HTTP Information Disclosure</name>
+                    <cvss_base>5.3</cvss_base>
+                    <cve>CVE-2025-10002</cve>
+                </nvt>
+
+                <threat>Medium</threat>
+                <severity>5.3</severity>
+
+                <description>
+                    Synthetic finding: HTTP server information disclosure.
+                    Test data only.
+                </description>
+            </result>
+
+            <!-- HOST 2 -->
+            <result id="multi-result-003">
+                <host>192.248.93.6</host>
+                <port>22/tcp</port>
+
+                <nvt oid="1.3.6.1.4.1.25623.1.0.200003">
+                    <name>SSH Service Configuration Issue</name>
+                    <cvss_base>8.1</cvss_base>
+                    <cve>CVE-2025-10003</cve>
+                </nvt>
+
+                <threat>High</threat>
+                <severity>8.1</severity>
+
+                <description>
+                    Synthetic finding: SSH configuration weakness.
+                    Test data only.
+                </description>
+            </result>
+
+            <result id="multi-result-004">
+                <host>192.248.93.6</host>
+                <port>3306/tcp</port>
+
+                <nvt oid="1.3.6.1.4.1.25623.1.0.200004">
+                    <name>Database Service Exposure</name>
+                    <cvss_base>6.5</cvss_base>
+                    <cve>CVE-2025-10004</cve>
+                </nvt>
+
+                <threat>Medium</threat>
+                <severity>6.5</severity>
+
+                <description>
+                    Synthetic finding: database service exposure.
+                    Test data only.
+                </description>
+            </result>
+
+        </results>
+    </report>
+</get_reports_response>
