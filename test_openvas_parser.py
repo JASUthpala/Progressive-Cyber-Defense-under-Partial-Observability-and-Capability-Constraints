@@ -458,5 +458,127 @@ class TestOpenVASParser(unittest.TestCase):
         self.assertEqual(observations, 2)
         self.assertEqual(vulnerabilities, 4)
 
+    def test_parse_multi_host_openvas_xml(self):
+
+        multi_host_file = (
+            Path("data/sample/openvas/multi_host_openvas.xml")
+        )
+
+        evidence_records = parse_openvas_xml(multi_host_file)
+
+        self.assertEqual(len(evidence_records), 2)
+
+        self.assertEqual(
+            evidence_records[0]["asset_ip"],
+            "192.248.93.5"
+        )
+
+        self.assertEqual(
+            evidence_records[1]["asset_ip"],
+            "192.248.93.6"
+        )
+
+        self.assertEqual(
+            len(evidence_records[0]["findings"]),
+            2
+        )
+
+        self.assertEqual(
+            len(evidence_records[1]["findings"]),
+            2
+        )
+
+        self.assertEqual(
+            sum(len(record["findings"]) for record in evidence_records),
+            4
+        )
+
+    def test_multi_host_import_and_duplicate_detection(self):
+
+        multi_host_file = (
+            Path("data/sample/openvas/multi_host_openvas.xml")
+        )
+
+        evidence_records = parse_openvas_xml(multi_host_file)
+
+        # First import: store both hosts.
+        for evidence in evidence_records:
+            store_evidence_in_database(
+                evidence,
+                multi_host_file
+            )
+
+        first_counts = self.get_database_counts()
+
+        self.assertEqual(first_counts, (2, 4))
+
+        # Second import: both hosts should be detected as duplicates.
+        duplicate_results = []
+
+        for evidence in evidence_records:
+            result = store_evidence_in_database(
+                evidence,
+                multi_host_file
+            )
+
+            duplicate_results.append(result)
+
+        second_counts = self.get_database_counts()
+
+        self.assertEqual(
+            [result["status"] for result in duplicate_results],
+            ["duplicate", "duplicate"]
+        )
+
+        self.assertEqual(second_counts, (2, 4))
+
+    def test_modified_multi_host_report_preserves_history(self):
+
+        multi_host_file = (
+            Path("data/sample/openvas/multi_host_openvas.xml")
+        )
+
+        # Import the original report.
+        evidence_records = parse_openvas_xml(multi_host_file)
+
+        for evidence in evidence_records:
+            store_evidence_in_database(
+                evidence,
+                multi_host_file
+            )
+
+        self.assertEqual(
+            self.get_database_counts(),
+            (2, 4)
+        )
+
+        # Create a modified copy of the report.
+        modified_report = (
+            Path(self.temp_dir.name) / "modified_multi_host.xml"
+        )
+
+        shutil.copyfile(
+            multi_host_file,
+            modified_report
+        )
+
+        # Change the report content to generate a new SHA-256.
+        with open(modified_report, "a") as file:
+            file.write("\n")
+
+        # Parse and import the modified report.
+        modified_records = parse_openvas_xml(modified_report)
+
+        for evidence in modified_records:
+            store_evidence_in_database(
+                evidence,
+                modified_report
+            )
+
+        observations, vulnerabilities = self.get_database_counts()
+
+        self.assertEqual(observations, 4)
+        self.assertEqual(vulnerabilities, 8)
+
 if __name__ == "__main__":
     unittest.main()
