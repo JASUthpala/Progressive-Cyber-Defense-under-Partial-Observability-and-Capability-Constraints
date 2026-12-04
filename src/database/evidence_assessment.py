@@ -43,14 +43,17 @@ def get_combined_evidence_assessment(db_path=DB_PATH):
             # Add confidence fields without overwriting
             # the common observation information.
             combined_record.update({
-                "confidence_score":
-                    confidence_record["confidence_score"],
+            "confidence_score":
+                confidence_record["confidence_score"],
 
-                "assessment_type":
-                    confidence_record["assessment_type"],
+            "assessment_type":
+                confidence_record["assessment_type"],
 
-                "confidence_reasons":
-                    confidence_record["reasons"]
+            "confidence_reasons":
+                confidence_record["reasons"],
+
+            "raw_file_sha256":
+                confidence_record["raw_file_sha256"]
             })
 
             combined_record["confidence_status"] = "assessed"
