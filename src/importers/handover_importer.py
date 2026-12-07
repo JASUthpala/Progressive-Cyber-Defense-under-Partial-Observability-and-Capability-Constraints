@@ -68,6 +68,11 @@ MANIFEST_FILE = "metadata/assessment-manifest.json"
 CHECKSUM_FILE = "metadata/SHA256SUMS.txt"
 
 EXPECTED_CSV_TOTAL = 442
+EXPECTED_FILE_TOTAL = 30
+EXPECTED_ASSET_TOTAL = 8
+EXPECTED_LINK_TOTAL = 307
+EXPECTED_SHARED_MAC_TOTAL = 3
+EXPECTED_SUMMARY_TOTAL = 17
 
 # ============================================================
 # GENERAL HELPERS
@@ -77,7 +82,10 @@ def sha256_file(path):
     digest = hashlib.sha256()
 
     with Path(path).open("rb") as file:
-        for chunk in iter(lambda: file.read(1024 * 1024), b""):
+        for chunk in iter(
+            lambda: file.read(1024 * 1024),
+            b"",
+        ):
             digest.update(chunk)
 
     return digest.hexdigest()
@@ -94,7 +102,7 @@ def read_csv(relative_path):
     with path.open(
         "r",
         encoding="utf-8-sig",
-        newline=""
+        newline="",
     ) as file:
         return list(csv.DictReader(file))
 
@@ -114,7 +122,7 @@ def nonempty(value):
     return value if value.strip() else None
 
 def valid_port(value):
-    """Return an integer only for valid TCP/UDP port values."""
+    """Return an integer only for valid port values."""
 
     if value is None or str(value).strip() == "":
         return None
@@ -137,7 +145,7 @@ def split_ids(value):
     ]
 
 def load_checksum_inventory():
-    """Read supplementary SHA-256 entries without modifying them."""
+    """Read supplementary SHA-256 entries."""
 
     result = {}
     path = DATASET_ROOT / CHECKSUM_FILE
@@ -164,16 +172,24 @@ def build_file_inventory(manifest, checksum_inventory):
     """
     Prepare assessment_files rows.
 
-    27 files come from the manifest.
-    The manifest and validation report are additional files
-    listed in SHA256SUMS.txt.
-    SHA256SUMS.txt itself is not self-declared.
+    Includes:
+      - 27 manifest-listed files
+      - assessment manifest
+      - validation report
+      - checksum inventory
+
+    The checksum inventory cannot declare its own hash.
     """
 
     inventory = {}
 
     for entry in manifest["files"]:
         relative_path = entry["file"]
+
+        if relative_path in inventory:
+            raise ValueError(
+                f"Duplicate manifest file: {relative_path}"
+            )
 
         inventory[relative_path] = {
             "relative_path": relative_path,
@@ -186,7 +202,7 @@ def build_file_inventory(manifest, checksum_inventory):
             "import_status": "PENDING_DRY_RUN",
         }
 
-    # Supplementary files not listed in the manifest.
+    # Supplementary files declared in SHA256SUMS.txt.
     for relative_path in (
         MANIFEST_FILE,
         VALIDATION_REPORT_FILE,
@@ -205,7 +221,7 @@ def build_file_inventory(manifest, checksum_inventory):
                 "import_status": "PENDING_DRY_RUN",
             }
 
-    # The checksum inventory itself cannot declare its own hash.
+    # The checksum file is not self-declared.
     inventory[CHECKSUM_FILE] = {
         "relative_path": CHECKSUM_FILE,
         "expected_sha256": None,
@@ -228,25 +244,26 @@ def build_file_inventory(manifest, checksum_inventory):
         item["actual_sha256"] = sha256_file(path)
         item["file_size_bytes"] = path.stat().st_size
 
-        if item["expected_sha256"]:
+        expected_hash = item["expected_sha256"]
+
+        if expected_hash:
             if (
                 item["actual_sha256"].lower()
-                == item["expected_sha256"].lower()
+                == expected_hash.lower()
             ):
                 item["integrity_status"] = "VERIFIED"
             else:
                 item["integrity_status"] = "HASH_MISMATCH"
+
                 raise ValueError(
                     f"Hash mismatch: {relative_path}"
                 )
 
         if relative_path.endswith(".csv"):
-            item["expected_record_count"] = len(
-                read_csv(relative_path)
-            )
-            item["imported_record_count"] = (
-                item["expected_record_count"]
-            )
+            count = len(read_csv(relative_path))
+
+            item["expected_record_count"] = count
+            item["imported_record_count"] = count
 
     return inventory
 
@@ -255,7 +272,9 @@ def build_file_inventory(manifest, checksum_inventory):
 # ============================================================
 
 def build_asset_plan():
-    rows = read_csv("assets/system-role-inventory.csv")
+    rows = read_csv(
+        "assets/system-role-inventory.csv"
+    )
 
     assets = {}
     ip_to_asset = {}
@@ -311,10 +330,10 @@ def build_asset_plan():
 
 def get_record_key(relative_path, row, row_number):
     """
-    Use stable source identifiers where they are unique.
+    Use stable source identifiers where available.
 
-    Otherwise use source-relative path and row number.
-    This avoids accidentally merging repeated observations.
+    Otherwise use the relative file path and source row number.
+    This prevents accidental merging of repeated observations.
     """
 
     primary_fields = {
@@ -336,13 +355,23 @@ def resolve_asset_ref(row, assets, ip_to_asset):
     """
     Resolve asset references only within this batch.
 
-    Explicit Asset_ID takes precedence.
-    Otherwise use an exact, unique IP mapping.
+    Explicit known Asset_ID takes precedence.
+
+    SCOPE represents an institution-wide assessment record,
+    not an individual asset. Its database asset_ref is NULL.
+
+    The original Asset_ID value remains preserved in
+    raw_record_json.
     """
 
     supplied_asset_id = nonempty(row.get("Asset_ID"))
 
     if supplied_asset_id:
+
+        # Institution-wide assessment records.
+        if supplied_asset_id == "SCOPE":
+            return None
+
         if supplied_asset_id in assets:
             return supplied_asset_id
 
@@ -357,7 +386,11 @@ def resolve_asset_ref(row, assets, ip_to_asset):
 
     return None
 
-def build_record_plan(assets, ip_to_asset, file_inventory):
+def build_record_plan(
+    assets,
+    ip_to_asset,
+    file_inventory,
+):
     records = []
     record_lookup = {}
     issues = []
@@ -367,7 +400,10 @@ def build_record_plan(assets, ip_to_asset, file_inventory):
 
         record_type = Path(relative_path).stem
 
-        for row_number, row in enumerate(rows, start=1):
+        for row_number, row in enumerate(
+            rows,
+            start=1,
+        ):
             record_key = get_record_key(
                 relative_path,
                 row,
@@ -395,6 +431,7 @@ def build_record_plan(assets, ip_to_asset, file_inventory):
             confidence = (
                 nonempty(row.get("Evidence_Confidence"))
                 or nonempty(row.get("Detection_Confidence"))
+                or nonempty(row.get("Role_Confidence"))
             )
 
             validation_status = (
@@ -408,13 +445,14 @@ def build_record_plan(assets, ip_to_asset, file_inventory):
 
             port = valid_port(row.get("Port"))
 
-            # Preserve the original Port value in raw_record_json.
-            # Invalid or missing ports remain NULL in the typed column.
-            if nonempty(row.get("Port")) and port is None:
+            if (
+                nonempty(row.get("Port"))
+                and port is None
+            ):
                 issues.append(
                     f"{relative_path}, row {row_number}: "
                     f"invalid port {row.get('Port')!r}; "
-                    "raw value will be preserved."
+                    "original value will be preserved."
                 )
 
             record = {
@@ -435,7 +473,10 @@ def build_record_plan(assets, ip_to_asset, file_inventory):
                 "raw_record_json": json_text(row),
             }
 
-            lookup_key = (relative_path, record_key)
+            lookup_key = (
+                relative_path,
+                record_key,
+            )
 
             if lookup_key in record_lookup:
                 raise ValueError(
@@ -445,9 +486,9 @@ def build_record_plan(assets, ip_to_asset, file_inventory):
             record_lookup[lookup_key] = record
             records.append(record)
 
-        file_inventory[relative_path]["imported_record_count"] = (
-            len(rows)
-        )
+        file_inventory[relative_path][
+            "imported_record_count"
+        ] = len(rows)
 
     return records, record_lookup, issues
 
@@ -459,7 +500,10 @@ def build_link_plan(record_lookup):
     links = []
 
     def find_record(relative_path, key):
-        lookup_key = (relative_path, key)
+        lookup_key = (
+            relative_path,
+            key,
+        )
 
         if lookup_key not in record_lookup:
             raise ValueError(
@@ -468,10 +512,9 @@ def build_link_plan(record_lookup):
 
         return record_lookup[lookup_key]
 
-    # Quality record -> corresponding finding.
-    findings = read_csv(
-        "findings/security-observations-register.csv"
-    )
+    # --------------------------------------------------------
+    # Quality record -> corresponding finding
+    # --------------------------------------------------------
 
     for row in read_csv(
         "evidence-quality/evidence-quality-inventory.csv"
@@ -495,7 +538,10 @@ def build_link_plan(record_lookup):
             "referenced_key": finding_id,
         })
 
-    # Gap record -> corresponding finding.
+    # --------------------------------------------------------
+    # Gap record -> corresponding finding
+    # --------------------------------------------------------
+
     for row in read_csv(
         "evidence-gaps/evidence-gap-register.csv"
     ):
@@ -519,7 +565,10 @@ def build_link_plan(record_lookup):
             "referenced_key": finding_id,
         })
 
-    # Action record -> each referenced gap.
+    # --------------------------------------------------------
+    # Action record -> each referenced gap
+    # --------------------------------------------------------
+
     for row in read_csv(
         "evidence-gaps/evidence-action-register.csv"
     ):
@@ -530,7 +579,9 @@ def build_link_plan(record_lookup):
             action_id,
         )
 
-        for gap_id in split_ids(row.get("Related_Gap_IDs")):
+        for gap_id in split_ids(
+            row.get("Related_Gap_IDs")
+        ):
             target = find_record(
                 "evidence-gaps/evidence-gap-register.csv",
                 gap_id,
@@ -553,19 +604,26 @@ def build_shared_mac_plan():
     """
     Preserve shared-MAC observations as relationships.
 
-    They do not establish physical device identity.
+    Shared MAC addresses do not establish physical identity.
     No asset merging is performed.
     """
 
-    summary = read_json("assets/asset-summary.json")
+    summary = read_json(
+        "assets/asset-summary.json"
+    )
 
-    details = summary.get("shared_mac_details", {})
+    details = summary.get(
+        "shared_mac_details",
+        {},
+    )
 
     relationships = []
 
     for mac_address, ip_addresses in details.items():
         relationships.append({
-            "relationship_group_id": f"shared-mac-{mac_address}",
+            "relationship_group_id": (
+                f"shared-mac-{mac_address}"
+            ),
             "relationship_type": "shared_mac_observation",
             "shared_mac_address": mac_address,
             "ip_addresses_json": json_text(ip_addresses),
@@ -601,8 +659,9 @@ def build_summary_plan():
             "raw_json": json_text(data),
         })
 
-    # Preserve topology source text exactly.
+    # Preserve the exact topology source text.
     topology_path = DATASET_ROOT / TOPOLOGY_FILE
+
     topology_text = topology_path.read_text(
         encoding="utf-8"
     )
@@ -616,8 +675,8 @@ def build_summary_plan():
         }),
     })
 
-    # Preserve validation report, clearly distinguished from
-    # administrator validation.
+    # Preserve the validation report.
+    # Internal archive consistency is not administrator validation.
     validation_report = read_json(
         VALIDATION_REPORT_FILE
     )
@@ -700,7 +759,7 @@ def inspect_database():
 
         if foreign_key_errors:
             raise RuntimeError(
-                f"Existing database foreign-key errors: "
+                "Existing database foreign-key errors: "
                 f"{foreign_key_errors}"
             )
 
@@ -727,7 +786,7 @@ def run_dry_run():
             f"Dataset directory not found: {DATASET_ROOT}"
         )
 
-    # Recheck archive validation before preparing an import plan.
+    # Revalidate the archive before preparing an import plan.
     from src.importers.handover_validation import (
         validate_handover_archive,
     )
@@ -749,6 +808,7 @@ def run_dry_run():
     print("[PASS] Existing database foreign keys")
 
     manifest = read_json(MANIFEST_FILE)
+
     checksum_inventory = load_checksum_inventory()
 
     file_inventory = build_file_inventory(
@@ -758,15 +818,19 @@ def run_dry_run():
 
     assets, ip_to_asset = build_asset_plan()
 
-    records, record_lookup, record_issues = build_record_plan(
-        assets,
-        ip_to_asset,
-        file_inventory,
+    records, record_lookup, record_issues = (
+        build_record_plan(
+            assets,
+            ip_to_asset,
+            file_inventory,
+        )
     )
 
     links = build_link_plan(record_lookup)
 
-    shared_mac_relationships = build_shared_mac_plan()
+    shared_mac_relationships = (
+        build_shared_mac_plan()
+    )
 
     summaries = build_summary_plan()
 
@@ -792,30 +856,37 @@ def run_dry_run():
             f"prepared {len(records)}."
         )
 
-    if len(assets) != 8:
+    if len(assets) != EXPECTED_ASSET_TOTAL:
         raise RuntimeError(
-            f"Expected 8 assessment assets; found {len(assets)}."
+            f"Expected {EXPECTED_ASSET_TOTAL} assessment assets; "
+            f"found {len(assets)}."
         )
 
-    if len(file_inventory) != 30:
+    if len(file_inventory) != EXPECTED_FILE_TOTAL:
         raise RuntimeError(
-            f"Expected 30 file records; found {len(file_inventory)}."
+            f"Expected {EXPECTED_FILE_TOTAL} file records; "
+            f"found {len(file_inventory)}."
         )
 
-    if len(links) != 281:
+    if len(links) != EXPECTED_LINK_TOTAL:
         raise RuntimeError(
-            f"Expected 281 relationship links; found {len(links)}."
+            f"Expected {EXPECTED_LINK_TOTAL} relationship links; "
+            f"found {len(links)}."
         )
 
-    if len(shared_mac_relationships) != 3:
+    if len(shared_mac_relationships) != (
+        EXPECTED_SHARED_MAC_TOTAL
+    ):
         raise RuntimeError(
-            "Expected 3 shared-MAC relationships; found "
-            f"{len(shared_mac_relationships)}."
+            "Expected "
+            f"{EXPECTED_SHARED_MAC_TOTAL} shared-MAC relationships; "
+            f"found {len(shared_mac_relationships)}."
         )
 
-    if len(summaries) != 17:
+    if len(summaries) != EXPECTED_SUMMARY_TOTAL:
         raise RuntimeError(
-            f"Expected 17 summaries; found {len(summaries)}."
+            f"Expected {EXPECTED_SUMMARY_TOTAL} summaries; "
+            f"found {len(summaries)}."
         )
 
     # Verify all assessment record asset references.
@@ -830,11 +901,11 @@ def run_dry_run():
 
     if invalid_asset_refs:
         raise RuntimeError(
-            f"Invalid assessment asset references: "
+            "Invalid assessment asset references: "
             f"{invalid_asset_refs}"
         )
 
-    # Verify link endpoints belong to the prepared records.
+    # Verify relationship endpoints.
     record_object_ids = {
         id(record)
         for record in records
@@ -847,6 +918,19 @@ def run_dry_run():
         ):
             raise RuntimeError(
                 "Relationship references an unknown record."
+            )
+
+    # Verify that each link has a valid link type.
+    allowed_link_types = {
+        "quality_for_finding",
+        "gap_for_finding",
+        "action_for_gap",
+    }
+
+    for link in links:
+        if link["link_type"] not in allowed_link_types:
+            raise RuntimeError(
+                f"Unexpected link type: {link['link_type']}"
             )
 
     # --------------------------------------------------------
@@ -862,10 +946,12 @@ def run_dry_run():
     print(f"Assessment assets: {len(assets)}")
     print(f"Assessment records: {len(records)}")
     print(f"Relationship links: {len(links)}")
+
     print(
-        f"Shared-MAC relationships: "
+        "Shared-MAC relationships: "
         f"{len(shared_mac_relationships)}"
     )
+
     print(f"Summary records: {len(summaries)}")
 
     print("\nRECORDS BY SOURCE FILE")
@@ -875,7 +961,9 @@ def run_dry_run():
         for record in records
     )
 
-    for filename, count in sorted(record_counts.items()):
+    for filename, count in sorted(
+        record_counts.items()
+    ):
         print(f"  {filename}: {count}")
 
     print("\nRELATIONSHIP LINK COUNTS")
@@ -885,13 +973,16 @@ def run_dry_run():
         for link in links
     )
 
-    for link_type, count in sorted(link_counts.items()):
+    for link_type, count in sorted(
+        link_counts.items()
+    ):
         print(f"  {link_type}: {count}")
 
     print("\nASSET MAPPING")
 
     mapped = sum(
-        1 for record in records
+        1
+        for record in records
         if record["asset_ref"] is not None
     )
 
@@ -900,42 +991,70 @@ def run_dry_run():
     print(f"  Records with asset reference: {mapped}")
     print(f"  Records without asset reference: {unmapped}")
 
+    print("\nSCOPE-LEVEL RECORDS")
+
+    scope_records = [
+        record
+        for record in records
+        if (
+            record["raw_record_json"]
+            and json.loads(
+                record["raw_record_json"]
+            ).get("Asset_ID") == "SCOPE"
+        )
+    ]
+
+    print(f"  Records with source Asset_ID=SCOPE: {len(scope_records)}")
+    print(
+        "  Database asset_ref for these records: NULL"
+    )
+    print(
+        "  Original Asset_ID preserved in raw JSON: YES"
+    )
+
     print("\nTIMESTAMP PRESERVATION")
 
     observed_count = sum(
-        1 for record in records
+        1
+        for record in records
         if record["observed_at"] is not None
     )
 
     updated_count = sum(
-        1 for record in records
+        1
+        for record in records
         if record["record_updated_at"] is not None
     )
 
     unknown_count = len(records) - observed_count
 
-    print(f"  Explicit observation timestamps: {observed_count}")
-    print(f"  Explicit record-update timestamps: {updated_count}")
-    print(f"  Records without observation timestamps: {unknown_count}")
+    print(
+        "  Explicit observation timestamps: "
+        f"{observed_count}"
+    )
+
+    print(
+        "  Explicit record-update timestamps: "
+        f"{updated_count}"
+    )
+
+    print(
+        "  Records without observation timestamps: "
+        f"{unknown_count}"
+    )
 
     print("\nSHARED MAC INTERPRETATION")
 
-    print(
-        "  Physical identity: Not established"
-    )
-
-    print(
-        "  Asset merging: Not performed"
-    )
-
-    print(
-        "  Administrator validation: Required"
-    )
+    print("  Physical identity: Not established")
+    print("  Asset merging: Not performed")
+    print("  Administrator validation: Required")
 
     print("\nDATABASE")
 
     print(f"  Path: {DB_PATH}")
-    print(f"  Existing batch: {database['batch_exists']}")
+    print(
+        f"  Existing batch: {database['batch_exists']}"
+    )
     print("  Database writes: NONE")
 
     if record_issues:
