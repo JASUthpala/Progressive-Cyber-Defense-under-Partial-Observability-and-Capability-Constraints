@@ -416,17 +416,37 @@ def build_record_plan(
                 ip_to_asset,
             )
 
-            observed_at = nonempty(
-                row.get("Observation_Time_UTC")
-            )
-
-            record_updated_at = nonempty(
-                row.get("Record_Updated_UTC")
-            )
+            # ------------------------------------------------
+            # Timestamp mapping
+            # ------------------------------------------------
 
             timestamp_precision = nonempty(
                 row.get("Timestamp_Precision")
             )
+
+            observed_at = nonempty(
+                row.get("Observation_Time_UTC")
+            )
+
+            # Preserve a recovered date only when the source
+            # explicitly identifies its precision as date-only.
+            if (
+                observed_at is None
+                and timestamp_precision == "Date only"
+            ):
+                observed_at = nonempty(
+                    row.get("Observation_Date")
+                )
+
+            # Record update time is independent of observation
+            # time and must always be mapped separately.
+            record_updated_at = nonempty(
+                row.get("Record_Updated_UTC")
+            )
+
+            # ------------------------------------------------
+            # Other evidence fields
+            # ------------------------------------------------
 
             confidence = (
                 nonempty(row.get("Evidence_Confidence"))
