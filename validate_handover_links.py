@@ -61,7 +61,7 @@ print("Security records with populated Evidence_SHA256:",
       sum(bool(value) for value in hash_values))
 
 valid_hashes = sum(
-    bool(value) and re.fullmatch(r"[0-9a-fA-F]{64}", value)
+    bool(value) and bool(re.fullmatch(r"[0-9a-fA-F]{64}", value))
     for value in hash_values
 )
 
