@@ -24,7 +24,7 @@ from typing import Any, Mapping
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 DEFAULT_POLICY_PATH = (
-    PROJECT_ROOT
+    Path.home()
     / "Desktop"
     / "handover_review"
     / "evidence"
