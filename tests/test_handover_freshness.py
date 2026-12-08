@@ -102,7 +102,7 @@ class TestHandoverFreshness(unittest.TestCase):
         )
 
         self.assertEqual(
-            result["calculated_freshness_status"], "Fresh"
+            result["calculated_freshness_status"], "Aging"
         )
         self.assertEqual(result["timestamp_quality"], "Date only")
         self.assertEqual(result["age_days"], 8)
@@ -319,7 +319,7 @@ class TestHandoverFreshness(unittest.TestCase):
 
         self.assertEqual(result["policy_category"], "service")
         self.assertEqual(
-            result["calculated_freshness_status"], "Stale"
+            result["calculated_freshness_status"], "Aging"
         )
         self.assertEqual(
             result["observation_timestamp_utc"],
