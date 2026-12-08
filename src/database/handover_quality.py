@@ -27,29 +27,32 @@ def _clean(value: Any) -> Optional[str]:
     return text
 
 
+
 def _parse_timestamp(value: Any) -> str:
     """
-    Classify whether a timestamp value is structurally valid.
-
-    This checks formatting only. It does not prove that the timestamp
-    is accurate or independently verified.
+    Classify timestamp formatting without treating a date-only
+    value as a full timestamp.
     """
     text = _clean(value)
 
     if text is None:
         return "Missing"
 
+    # Check date-only format first.
+    try:
+        date.fromisoformat(text)
+        if len(text) == 10:
+            return "Valid date format"
+    except ValueError:
+        pass
+
+    # Then check full ISO date-time format.
     try:
         datetime.fromisoformat(text.replace("Z", "+00:00"))
         return "Valid timestamp format"
     except ValueError:
-        pass
-
-    try:
-        date.fromisoformat(text)
-        return "Valid date format"
-    except ValueError:
         return "Invalid timestamp"
+
 
 
 def assess_timestamp_quality(
